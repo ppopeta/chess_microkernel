@@ -1,39 +1,34 @@
 import pygame
 import os
 
-# 1. Definimos las constantes globales del renderizador
-BOARD_SIZE = 800  # Tamaño del área de juego (800x800)
-PANEL_WIDTH = 400 # Espacio para el historial
-WIDTH = BOARD_SIZE + PANEL_WIDTH # 1200px totales
-HEIGHT = BOARD_SIZE # 800px totales
+BOARD_SIZE = 800  
+PANEL_WIDTH = 400 
+WIDTH = BOARD_SIZE + PANEL_WIDTH 
+HEIGHT = BOARD_SIZE 
 DIMENSION = 8
-SQ_SIZE = BOARD_SIZE // DIMENSION # 100px por casilla
+SQ_SIZE = BOARD_SIZE // DIMENSION 
 
 IMAGES = {}
 
 class BoardRenderer:
     def __init__(self):
-        pygame.font.init() # Inicializa fuentes para el historial
+        pygame.font.init() 
         
-        # SOLUCIÓN AL ERROR: Definimos font_main que es la que usa draw_side_panel
         self.font_main = pygame.font.SysFont("Arial", 28, bold=True)
         self.font_moves = pygame.font.SysFont("Consolas", 18)
-        
-        # Cargar imágenes de piezas
         self.load_images()
         
-        # Superficie para el resaltado de última jugada
+
         self.highlight_surf = pygame.Surface((SQ_SIZE, SQ_SIZE))
         self.highlight_surf.set_alpha(100) 
-        self.highlight_surf.fill(pygame.Color("#dbc458"))
+        self.highlight_surf.fill(pygame.Color("#DEF395"))
         
-        # Superficie para movimientos posibles (círculos)
+
         self.dot_surf = pygame.Surface((SQ_SIZE, SQ_SIZE), pygame.SRCALPHA)
 
     def load_images(self):
         pieces = ['wP', 'wR', 'wN', 'wB', 'wK', 'wQ', 'bP', 'bR', 'bN', 'bB', 'bK', 'bQ']
         for piece in pieces:
-            # os.path.join asegura compatibilidad entre Windows/Linux
             path = os.path.join("assets", "pieces_png", f"{piece}.png")
             if os.path.exists(path):
                 IMAGES[piece] = pygame.transform.scale(
@@ -42,23 +37,22 @@ class BoardRenderer:
             else:
                 print(f"⚠️ Advertencia: No se encontró {path}")
 
-    def draw_game_state(self, screen, variant):
-        """Dibuja todos los elementos del juego en orden."""
+    def draw_game_state(self, screen, variant,engine):
+
         self.draw_board(screen)
         self.draw_highlights(screen, variant)
         self.draw_possible_moves(screen, variant)
         self.draw_pieces(screen, variant)
-        self.draw_side_panel(screen, variant) # Dibuja el historial a la derecha
+        self.draw_side_panel(screen, variant, engine) 
 
     def draw_board(self, screen):
-        """Dibuja los cuadros claros y oscuros del tablero."""
-        colors = [pygame.Color("#eeeed2"), pygame.Color("#769656")]
+        colors = [pygame.Color("#FFFFFE"), pygame.Color("#FFB2B6")]
         for r in range(DIMENSION):
             for c in range(DIMENSION):
                 color = colors[((r + c) % 2)]
                 pygame.draw.rect(screen, color, pygame.Rect(c * SQ_SIZE, r * SQ_SIZE, SQ_SIZE, SQ_SIZE))
 
-    def draw_side_panel(self, screen, variant):
+    def draw_side_panel(self, screen, variant, engine):
         """Dibuja el recuadro oscuro y el historial de jugadas."""
         BOARD_WIDTH = BOARD_SIZE 
         # 1. Fondo del panel
@@ -73,16 +67,21 @@ class BoardRenderer:
         screen.blit(title_surf, (BOARD_WIDTH + 20, 20))
 
         # 4. Dibujar movimientos (SAN) desde la variante
-        history = variant.get_move_history() 
-        for i, move in enumerate(history[-26:]): # Mostramos los últimos 26 movimientos
-            # Organizamos en dos columnas dentro del panel
+        history = variant.get_formatted_history()
+        visible_moves = history[-26:]  # últimos 26 pares
+        for i, move in enumerate(visible_moves):
             col_x = BOARD_WIDTH + 25 if i < 13 else BOARD_WIDTH + 210
             row_y = 70 + (i % 13) * 35
-            
-            # El número de jugada total (puedes ajustar el índice si prefieres pares)
-            move_text = f"{i + 1}. {move}"
-            move_surf = self.font_moves.render(move_text, True, pygame.Color("#ffffff"))
+            move_surf = self.font_moves.render(move, True, pygame.Color("#FFFFFE"))
             screen.blit(move_surf, (col_x, row_y))
+        white_time = engine.format_time(engine.white_time)
+        black_time = engine.format_time(engine.black_time)
+
+        black_clock = self.font_main.render(black_time, True, pygame.Color("#FFFFFE"))
+        white_clock = self.font_main.render(white_time, True, pygame.Color("#FFFFFE"))
+
+        screen.blit(black_clock, (BOARD_WIDTH + 220, 20))
+        screen.blit(white_clock, (BOARD_WIDTH + 220, 60))
 
     def draw_highlights(self, screen, variant):
         """Dibuja el resaltado amarillo de la última jugada realizada."""
@@ -109,3 +108,28 @@ class BoardRenderer:
                 piece = variant.get_piece_at(r, c)
                 if piece != "--" and piece in IMAGES:
                     screen.blit(IMAGES[piece], pygame.Rect(c * SQ_SIZE, r * SQ_SIZE, SQ_SIZE, SQ_SIZE))
+
+    def draw_promotion_menu(self, screen, color_white):
+        # 1. Fondo semi-transparente sobre el tablero
+        overlay = pygame.Surface((BOARD_SIZE, BOARD_SIZE))
+        overlay.set_alpha(160)
+        overlay.fill((30, 30, 30))
+        screen.blit(overlay, (0, 0))
+        
+        # 2. Rectángulo del contenedor
+        menu_rect = pygame.Rect(BOARD_SIZE // 2 - 200, BOARD_SIZE // 2 - 60, 400, 120)
+        pygame.draw.rect(screen, pygame.Color("#312e2b"), menu_rect)
+        pygame.draw.rect(screen, pygame.Color("#bababa"), menu_rect, 3)
+        
+        # 3. Dibujar las 4 opciones de piezas
+        p_color = 'w' if color_white else 'b'
+        options = ['Q', 'R', 'B', 'N']
+        self.promotion_option_rects = [] # Para detectar clics luego
+        
+        for i, opt in enumerate(options):
+            piece_img = IMAGES[f"{p_color}{opt}"]
+            x = menu_rect.x + (i * 100) + 10
+            y = menu_rect.y + 10
+            rect = pygame.Rect(x, y, 80, 80)
+            screen.blit(pygame.transform.scale(piece_img, (80, 80)), rect)
+            self.promotion_option_rects.append((rect, opt))
